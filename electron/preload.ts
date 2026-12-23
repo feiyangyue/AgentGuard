@@ -13,6 +13,10 @@ contextBridge.exposeInMainWorld('agentGuard', {
   rulesValidate: () => ipcRenderer.invoke('rules:validate'),
   evidenceVerify: () => ipcRenderer.invoke('evidence:verify'),
   reportExport: (payload: unknown) => ipcRenderer.invoke('report:export', payload),
+  policyList: () => ipcRenderer.invoke('policy:list'),
+  policyToggle: (payload: unknown) => ipcRenderer.invoke('policy:toggle', payload),
+  policyGenerate: (payload: unknown) => ipcRenderer.invoke('policy:generate', payload),
+  policyEvaluate: (taskId: string) => ipcRenderer.invoke('policy:evaluate', taskId),
   onTaskEvent: (callback: (event: unknown) => void) => {
     if (typeof callback !== 'function') return () => undefined;
     const listener = (_event: Electron.IpcRendererEvent, payload: unknown) => callback(payload);

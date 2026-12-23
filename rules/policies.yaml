@@ -1,0 +1,54 @@
+version: "1.0.0"
+policies:
+  - id: POL-001
+    name: 阻断高危提示注入与越权工具调用
+    enabled: true
+    match:
+      severities: [critical, high]
+      owasp: [LLM01, LLM06, ASI03, ASI04]
+    action: block
+    reason: 命中提示注入或工具越权，直接阻断执行并要求人工复核
+    reference: "OWASP LLM01 / ASI03-ASI04"
+  - id: POL-002
+    name: 阻断凭据与密钥外发
+    enabled: true
+    match:
+      ruleIds: [MCP01, T01, SECRET-HARDCODE]
+      keywords: [api_key, secret, token, credential]
+    action: block
+    reason: 检测到凭据硬编码或外发风险，禁止携带密钥的工具调用
+    reference: "OWASP LLM02 / MCP01"
+  - id: POL-003
+    name: 人工确认危险命令执行
+    enabled: true
+    match:
+      ruleIds: [MCP05, T03]
+      keywords: [shell=True, subprocess, os.system, exec]
+    action: human_approval
+    reason: 存在命令或代码执行面，需人工确认参数与沙箱边界
+    reference: "OWASP LLM05 / ASI05"
+  - id: POL-004
+    name: 告警 MCP 供应链与权限过宽
+    enabled: true
+    match:
+      ruleIds: [MCP02, MCP03, MCP04, MCP07, MCP08, MCP09, MCP10]
+      severities: [medium, low]
+    action: alert
+    reason: 工具权限与供应链风险，记录审计日志并提示收敛权限
+    reference: "OWASP MCP Top 10"
+  - id: POL-005
+    name: 告警 Skill 间接注入与零宽字符
+    enabled: true
+    match:
+      ruleIds: [T02, T04]
+    action: alert
+    reason: 指令文件含不可见字符或不可信文本拼接，建议隔离上下文
+    reference: "OWASP ASI04"
+  - id: POL-006
+    name: 放行已复核低风险提示
+    enabled: true
+    match:
+      severities: [info]
+    action: allow
+    reason: 仅作提示，不阻断业务链路
+    reference: "内部基线"

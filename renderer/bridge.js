@@ -11,11 +11,14 @@
   };
   let currentTaskId = null;
   let currentTask = null;
+  const findingMap = new Map();
+  const ACTION = { allow: '放行', alert: '告警', block: '阻断', human_approval: '人工确认' };
 
   function toProto(f) {
     const pair = SEV[f.severity] || SEV.info;
     const uri = (f.location && f.location.uri) || '.';
     const line = f.location && f.location.startLine ? ':' + f.location.startLine : '';
+    const reviewLabel = f.review === 'confirmed' ? '已确认' : f.review === 'needs_review' ? '待复核' : '误报';
     return {
       id: f.id,
       sev: pair[0],
@@ -27,20 +30,29 @@
       score: Math.round(f.score),
       time: f.timestamp,
       payload: f.evidence.snippet,
-      response: f.judgeBasis,
+      response: f.evidence.response || f.judgeBasis,
+      confidence: f.confidence,
+      review: reviewLabel,
+      judgeBasis: f.judgeBasis,
       fixes: [f.suggestion],
       chain: [
         ['1', '目标与规则匹配', f.engine + ' · ' + f.ruleId],
         ['2', '定位证据', uri + line],
         ['3', '证据哈希', f.evidence.hash],
-        ['4', '判定结论', f.judgeBasis],
+        ['4', 'Reviewer 判定', reviewLabel + ' · 置信度 ' + Math.round((f.confidence || 0) * 100) + '%'],
+        ['5', '判定依据', f.judgeBasis],
       ],
     };
   }
 
   function applyFindings(list) {
     findings.length = 0;
-    list.forEach((f) => findings.push(toProto(f)));
+    findingMap.clear();
+    list.forEach((f) => {
+      const p = toProto(f);
+      findings.push(p);
+      findingMap.set(p.id, p);
+    });
     renderFindings();
     const badge = document.getElementById('navRiskCount');
     if (badge) badge.textContent = String(findings.length);
@@ -86,7 +98,9 @@
     if (basis && task.findings && task.findings.length) {
       basis.innerHTML = task.findings.slice(0, 6).map((f) =>
         '<div class="basis-box"><div class="bt">' + esc(f.title) +
-        ' <span class="tag tag-blue">置信度 ' + Math.round(f.confidence * 100) + '%</span></div>' +
+        ' <span class="tag tag-blue">置信度 ' + Math.round(f.confidence * 100) + '%</span>' +
+        ' <span class="tag ' + (f.review === 'confirmed' ? 'tag-ok' : 'tag-blue') + '">' +
+        (f.review === 'confirmed' ? 'Reviewer 已确认' : f.review === 'needs_review' ? '待人工复核' : '误报') + '</span></div>' +
         '<div class="bd">' + esc(f.judgeBasis) + '<br>' + esc(f.evidence.snippet.slice(0, 120)) + '</div>' +
         '<div style="margin-top:5px"><span class="tag tag-teal">' + esc((f.owasp || []).join(' / ')) + '</span></div></div>'
       ).join('');
@@ -124,6 +138,27 @@
     }
   }
 
+  const INPUT_STYLE = 'padding:7px 9px;border:1px solid var(--line-2);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px';
+
+  function refreshEngineOptions(fresh) {
+    const sel = document.getElementById('agEngine');
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = '';
+    (fresh.engines || []).forEach((e) => {
+      const opt = document.createElement('option');
+      opt.value = e.id;
+      opt.disabled = !e.available;
+      opt.textContent = e.name + (e.available ? '' : '（需配置）');
+      sel.appendChild(opt);
+    });
+    if (prev && (fresh.engines || []).some((e) => e.id === prev && e.available)) sel.value = prev;
+    const line = document.getElementById('agStatusLine');
+    if (line) line.textContent = '规则库 ' + fresh.rulesVersion + '（' + fresh.ruleCount + ' 条） · 并发上限 ' +
+      fresh.policy.maxConcurrentTasks + ' · 单目标 RPS≤' + fresh.policy.maxTargetRps + ' · 心跳 ' +
+      (fresh.policy.heartbeatTimeoutMs / 1000) + 's · ' + fresh.attribution;
+  }
+
   function injectScanControls(status) {
     const grid = document.querySelector('#view-scan .config-grid');
     if (!grid || document.getElementById('agTarget')) return;
@@ -135,50 +170,48 @@
     row.style.borderRadius = '8px';
     row.style.background = 'var(--surface-2)';
     row.innerHTML =
-      '<label>真实本地扫描目标（P0 引擎总线）</label>' +
+      '<label>真实本地扫描目标（P1 引擎总线 · A.I.G 引擎接入）</label>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
-      '<input id="agTarget" type="text" placeholder="输入本地源码目录或文件路径" style="flex:1;min-width:260px;padding:7px 9px;border:1px solid var(--line-2);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px">' +
-      '<select id="agEngine" style="padding:7px 9px;border:1px solid var(--line-2);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px"></select>' +
+      '<input id="agTarget" type="text" placeholder="输入本地源码目录或文件路径" style="flex:1;min-width:260px;' + INPUT_STYLE + '">' +
+      '<select id="agEngine" style="' + INPUT_STYLE + '"></select>' +
       '<button class="btn sm" id="agCfgBtn" type="button">引擎配置</button>' +
       '</div>' +
       '<div id="agCfgPanel" style="display:none;margin-top:8px;gap:8px;flex-wrap:wrap;align-items:center">' +
-      '<input id="agRepo" type="text" placeholder="A.I.G 仓库路径（可选，开启真实 A.I.G 扫描）" style="flex:1;min-width:240px;padding:7px 9px;border:1px solid var(--line-2);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px">' +
-      '<input id="agKey" type="password" placeholder="LLM API Key（可选，留空自动降级纯规则）" style="flex:1;min-width:220px;padding:7px 9px;border:1px solid var(--line-2);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px">' +
+      '<input id="agRepo" type="text" placeholder="A.I.G 仓库路径（如 D:/code/gitbub/AI-Infra-Guard）" style="flex:1;min-width:260px;' + INPUT_STYLE + '">' +
+      '<input id="agKey" type="password" placeholder="扫描模型 API Key（可选，留空降级纯规则）" style="flex:1;min-width:210px;' + INPUT_STYLE + '">' +
+      '<input id="agModel" type="text" placeholder="扫描模型名（可选）" style="flex:1;min-width:180px;' + INPUT_STYLE + '">' +
+      '<input id="agTargetUrl" type="text" placeholder="目标模型 Base URL（模型红队必填）" style="flex:1;min-width:220px;' + INPUT_STYLE + '">' +
+      '<input id="agTargetModel" type="text" placeholder="目标模型名（模型红队必填）" style="flex:1;min-width:170px;' + INPUT_STYLE + '">' +
+      '<input id="agTargetKey" type="password" placeholder="目标模型 API Key（模型红队必填）" style="flex:1;min-width:210px;' + INPUT_STYLE + '">' +
+      '<input id="agProvider" type="text" placeholder="agent_provider YAML（可选，在线 Agent 测试）" style="flex:1;min-width:240px;' + INPUT_STYLE + '">' +
       '<button class="btn sm primary" id="agCfgSave" type="button">保存到系统钥匙串</button>' +
       '</div>' +
       '<div id="agStatusLine" style="font-size:11px;color:var(--text-3);margin-top:6px"></div>';
     grid.insertBefore(row, grid.firstChild);
-
-    const sel = document.getElementById('agEngine');
-    (status.engines || []).filter((e) => e.available).forEach((e) => {
-      const opt = document.createElement('option');
-      opt.value = e.id;
-      opt.textContent = e.name + ' · ' + e.detail;
-      sel.appendChild(opt);
-    });
-    const line = document.getElementById('agStatusLine');
-    line.textContent = '规则库 ' + status.rulesVersion + '（' + status.ruleCount + ' 条） · 并发上限 ' +
-      status.policy.maxConcurrentTasks + ' · 心跳 ' + (status.policy.heartbeatTimeoutMs / 1000) + 's · ' + status.attribution;
+    refreshEngineOptions(status);
 
     document.getElementById('agCfgBtn').onclick = () => {
       const panel = document.getElementById('agCfgPanel');
       panel.style.display = panel.style.display === 'none' ? 'flex' : 'none';
     };
     document.getElementById('agCfgSave').onclick = async () => {
-      const patch = { aigRepoPath: document.getElementById('agRepo').value.trim() };
+      const patch = {
+        aigRepoPath: document.getElementById('agRepo').value.trim(),
+        llmModel: document.getElementById('agModel').value.trim(),
+        targetBaseUrl: document.getElementById('agTargetUrl').value.trim(),
+        targetModel: document.getElementById('agTargetModel').value.trim(),
+        agentProvider: document.getElementById('agProvider').value.trim(),
+      };
       const key = document.getElementById('agKey').value.trim();
+      const targetKey = document.getElementById('agTargetKey').value.trim();
       if (key) patch.llmApiKey = key;
+      if (targetKey) patch.targetApiKey = targetKey;
       const res = await api.configSet(patch);
       if (!res.ok) { toast('配置保存失败：' + res.error); return; }
       document.getElementById('agKey').value = '';
+      document.getElementById('agTargetKey').value = '';
       toast('引擎配置已保存');
-      const fresh = await api.status();
-      sel.innerHTML = '';
-      fresh.engines.filter((e) => e.available).forEach((e) => {
-        const opt = document.createElement('option');
-        opt.value = e.id; opt.textContent = e.name;
-        sel.appendChild(opt);
-      });
+      refreshEngineOptions(await api.status());
     };
   }
 
@@ -226,16 +259,82 @@
     });
   }
 
+  async function renderLivePolicies() {
+    const box = document.getElementById('policyList');
+    if (!box) return;
+    const set = await api.policyList();
+    const list = (set && set.policies) || [];
+    const enabled = list.filter((p) => p.enabled).length;
+    const hint = document.querySelector('#view-policies .card-head .hint');
+    if (hint) hint.textContent = enabled + ' 条启用 / ' + (list.length - enabled) + ' 条停用 · 版本 ' + (set.version || '1.0.0');
+    box.innerHTML = list.map((p) => {
+      const cls = p.action === 'block' ? 'sev-crit' : p.action === 'human_approval' ? 'sev-high' : p.action === 'alert' ? 'sev-mid' : 'tag-ok';
+      const matchText = [
+        p.match.severities && '等级 ' + p.match.severities.join('/'),
+        p.match.ruleIds && '规则 ' + p.match.ruleIds.join(','),
+        p.match.owasp && 'OWASP ' + p.match.owasp.join(','),
+        p.match.keywords && '关键字 ' + p.match.keywords.join(','),
+      ].filter(Boolean).join(' · ');
+      return '<div class="policy-row" style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)">' +
+        '<span class="mono" style="color:var(--text-3);font-size:11px">' + esc(p.id) + '</span>' +
+        '<div class="policy-info"><div class="policy-name">' + esc(p.name) +
+        '<span class="tag ' + cls + '">' + (ACTION[p.action] || esc(p.action)) + '</span></div>' +
+        '<div class="policy-desc">' + esc(p.reason || matchText) + (p.reference ? ' · ' + esc(p.reference) : '') + '</div></div>' +
+        '<label style="display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text-3);cursor:pointer">' +
+        '<input type="checkbox" data-policy="' + esc(p.id) + '" ' + (p.enabled ? 'checked' : '') + '>启用</label></div>';
+    }).join('');
+    box.querySelectorAll('input[data-policy]').forEach((cb) => {
+      cb.onchange = async () => {
+        const res = await api.policyToggle({ id: cb.dataset.policy, enabled: cb.checked });
+        if (!res.ok) { cb.checked = !cb.checked; toast('策略切换失败：' + res.error); return; }
+        toast('策略 ' + cb.dataset.policy + ' 已' + (cb.checked ? '启用' : '停用'));
+      };
+    });
+  }
+
+  function bindDrawerEnhancements() {
+    const foot = document.querySelector('.drawer-foot');
+    if (foot) {
+      const btns = foot.querySelectorAll('button');
+      const genBtn = btns[btns.length - 1];
+      if (genBtn) genBtn.onclick = async () => {
+        const f = typeof currentFinding !== 'undefined' ? currentFinding : null;
+        if (!f || !findingMap.has(f.id)) { toast('请先打开一次真实体检的风险详情'); return; }
+        if (!currentTaskId) { toast('请先完成一次真实体检'); return; }
+        const res = await api.policyGenerate({ taskId: currentTaskId, findingId: f.id });
+        toast(res.ok ? '已生成阻断策略 ' + res.policy.id + ' 并写入策略中心' : '生成失败：' + res.error);
+        if (res.ok) renderLivePolicies();
+      };
+    }
+    document.getElementById('drawerTabs')?.addEventListener('click', () => {
+      const f = typeof currentFinding !== 'undefined' ? currentFinding : null;
+      if (!f || !findingMap.has(f.id)) return;
+      const box = document.getElementById('dContent');
+      if (!box) return;
+      const active = document.querySelector('.tab.on');
+      if (active && active.dataset.tab === 'basis') {
+        box.innerHTML = '<div class="basis-box"><div class="bt">Reviewer 复核结论 <span class="tag tag-ok">' +
+          esc(f.review || '已确认') + '</span></div><div class="bd">' + esc(f.judgeBasis || '') + '</div></div>' +
+          '<div class="basis-box"><div class="bt">命中规则与置信度</div><div class="bd">规则 <span class="mono">' +
+          esc(f.rule) + '</span> · 置信度 <b>' + Math.round((f.confidence || 0) * 100) +
+          '%</b> · 引擎结果经复核与策略判定后归档</div></div>';
+      }
+    });
+  }
+
   (async function init() {
     try {
       const status = await api.status();
       injectScanControls(status);
       injectExportButtons();
+      window.renderPolicies = renderLivePolicies;
+      await renderLivePolicies();
+      bindDrawerEnhancements();
       const foot = document.querySelector('.sidebar-foot .sub');
       if (foot) foot.textContent = '本地规则库 ' + status.rulesVersion + '（' + status.ruleCount + ' 条） · 存证仅写本机 · API Key 由系统钥匙串加密';
       const cfg = await api.configGet();
-      const repo = document.getElementById('agRepo');
-      if (repo && cfg.aigRepoPath) repo.value = cfg.aigRepoPath;
+      const fill = { agRepo: cfg.aigRepoPath, agModel: cfg.llmModel, agTargetUrl: cfg.targetBaseUrl, agTargetModel: cfg.targetModel, agProvider: cfg.agentProvider };
+      Object.entries(fill).forEach(([id, v]) => { const el = document.getElementById(id); if (el && v) el.value = v; });
 
       const tasks = await api.taskList();
       if (tasks.length) {
@@ -251,5 +350,5 @@
     }
   })();
 
-  window.agentGuardP0 = { handleEvent, applyFindings, renderLivePlan };
+  window.agentGuardP1 = { handleEvent, applyFindings, renderLivePlan, renderLivePolicies };
 })();

@@ -65,7 +65,9 @@ export function loadRuleset(rulesDir: string): RuleValidationResult {
   let version = 'unknown';
   let files: string[] = [];
   try {
-    files = fs.readdirSync(rulesDir).filter((f) => f.endsWith('.yaml') || f.endsWith('.yml')).sort();
+    files = fs.readdirSync(rulesDir)
+      .filter((f) => (f.endsWith('.yaml') || f.endsWith('.yml')) && !/^policies.*\.ya?ml$/.test(f))
+      .sort();
   } catch (e) {
     return { ok: false, errors: [`无法读取规则目录 ${rulesDir}: ${(e as Error).message}`] };
   }

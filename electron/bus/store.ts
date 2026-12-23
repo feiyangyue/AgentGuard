@@ -13,7 +13,12 @@ interface SafeStorageLike {
 interface StoredConfig {
   aigRepoPath?: string;
   llmBaseUrl?: string;
+  llmModel?: string;
+  targetBaseUrl?: string;
+  targetModel?: string;
+  agentProvider?: string;
   encryptedApiKey?: string;
+  encryptedTargetApiKey?: string;
 }
 
 interface ChainRecord {
@@ -38,28 +43,39 @@ export class ConfigStore {
   load(): EngineConfig {
     let cfg: StoredConfig = {};
     try { cfg = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { /* first run */ }
-    let llmApiKey: string | undefined;
-    if (cfg.encryptedApiKey && this.safe?.isEncryptionAvailable()) {
-      try { llmApiKey = this.safe.decryptString(Buffer.from(cfg.encryptedApiKey, 'base64')); } catch { /* ignore */ }
-    }
-    return { aigRepoPath: cfg.aigRepoPath, llmBaseUrl: cfg.llmBaseUrl, llmApiKey };
+    const decrypt = (enc?: string): string | undefined => {
+      if (!enc || !this.safe?.isEncryptionAvailable()) return undefined;
+      try { return this.safe.decryptString(Buffer.from(enc, 'base64')); } catch { return undefined; }
+    };
+    return {
+      aigRepoPath: cfg.aigRepoPath,
+      llmBaseUrl: cfg.llmBaseUrl,
+      llmModel: cfg.llmModel,
+      targetBaseUrl: cfg.targetBaseUrl,
+      targetModel: cfg.targetModel,
+      agentProvider: cfg.agentProvider,
+      llmApiKey: decrypt(cfg.encryptedApiKey),
+      targetApiKey: decrypt(cfg.encryptedTargetApiKey),
+    };
   }
 
   save(patch: Partial<EngineConfig>): { ok: boolean; error?: string } {
     let cfg: StoredConfig = {};
     try { cfg = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { /* first run */ }
-    if (patch.aigRepoPath !== undefined) cfg.aigRepoPath = patch.aigRepoPath;
-    if (patch.llmBaseUrl !== undefined) cfg.llmBaseUrl = patch.llmBaseUrl;
-    if (patch.llmApiKey !== undefined) {
-      if (patch.llmApiKey === '') {
-        delete cfg.encryptedApiKey;
-      } else {
-        if (!this.safe?.isEncryptionAvailable()) {
-          return { ok: false, error: '系统钥匙串不可用，拒绝以明文保存 API Key' };
-        }
-        cfg.encryptedApiKey = this.safe.encryptString(patch.llmApiKey).toString('base64');
-      }
+    for (const k of ['aigRepoPath', 'llmBaseUrl', 'llmModel', 'targetBaseUrl', 'targetModel', 'agentProvider'] as const) {
+      if (patch[k] !== undefined) cfg[k] = patch[k];
     }
+    const encryptField = (plain: string | undefined, field: 'encryptedApiKey' | 'encryptedTargetApiKey'): string | null => {
+      if (plain === undefined) return null;
+      if (plain === '') { delete cfg[field]; return null; }
+      if (!this.safe?.isEncryptionAvailable()) return '系统钥匙串不可用，拒绝以明文保存 API Key';
+      cfg[field] = this.safe.encryptString(plain).toString('base64');
+      return null;
+    };
+    const e1 = encryptField(patch.llmApiKey, 'encryptedApiKey');
+    if (e1) return { ok: false, error: e1 };
+    const e2 = encryptField(patch.targetApiKey, 'encryptedTargetApiKey');
+    if (e2) return { ok: false, error: e2 };
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     fs.writeFileSync(this.file, JSON.stringify(cfg, null, 2), { encoding: 'utf8', mode: 0o600 });
     return { ok: true };

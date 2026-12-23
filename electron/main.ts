@@ -4,6 +4,7 @@ import { TaskMachine } from './bus/task-machine';
 import { ProcessRunner } from './bus/process-runner';
 import { EvidenceStore } from './bus/store';
 import { loadRuleset } from './bus/rules';
+import { loadPolicies } from './bus/policies';
 import { registerIpc } from './ipc';
 
 const APP_ROOT = path.join(__dirname, '..', '..');
@@ -64,6 +65,13 @@ app.whenReady().then(() => {
 
   applyCsp();
   const userDataDir = app.getPath('userData');
+  try {
+    loadPolicies(RULES_DIR, userDataDir);
+  } catch (e) {
+    dialog.showErrorBox('策略库校验失败，已阻止启动', (e as Error).message);
+    app.quit();
+    return;
+  }
   runner = new ProcessRunner();
   machine = new TaskMachine({
     maxConcurrentTasks: 2,
