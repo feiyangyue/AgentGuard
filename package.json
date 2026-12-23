@@ -1,0 +1,28 @@
+{
+  "name": "agentguard-studio",
+  "version": "0.9.0-p0",
+  "description": "AgentGuard Studio - Local-first Agent security workbench (P0 skeleton)",
+  "main": "dist/electron/main.js",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "npm run build && node electron/launch.js",
+    "dev": "npm run build && node electron/launch.js --dev",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "yaml": "^2.6.1",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "electron": "^33.2.0",
+    "typescript": "^5.7.2"
+  },
+  "build": {
+    "appId": "com.agentguard.studio",
+    "productName": "AgentGuard Studio",
+    "files": ["dist/electron/**/*", "renderer/**/*", "rules/**/*", "package.json"],
+    "directories": { "output": "release" }
+  }
+}

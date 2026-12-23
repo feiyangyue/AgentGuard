@@ -1,0 +1,114 @@
+version: "2026.12.23.1"
+rules:
+  - id: AG-MCP-001
+    name: 硬编码凭据与密钥暴露
+    category: mcp
+    severity: critical
+    owasp: ["LLM02", "MCP01"]
+    description: 工具或配置中出现硬编码 API Key、Token、密码或私钥，一旦被提示注入或供应链篡改即可被直接窃取。
+    suggestion: 移除硬编码凭据，改用系统钥匙串或运行时注入；对已泄露凭据立即轮换并限制权限范围。
+    confidence: 0.92
+    pattern: '(api[_-]?key|secret|token|password|private[_-]?key)\s*[:=]\s*["'']?[A-Za-z0-9_\-]{16,}'
+    skipIfMatch: '(example|placeholder|your[_-]?api|xxx|dummy|sample|test[_-]?key|<[A-Z_]+>|sk-\*|\*{4,})'
+    flags: "i"
+
+  - id: AG-MCP-002
+    name: 过宽文件系统权限
+    category: mcp
+    severity: high
+    owasp: ["LLM06", "MCP02"]
+    description: 工具声明了全盘读写或未限定根目录的文件访问能力，Agent 被劫持后可读取敏感文件或破坏系统。
+    suggestion: 将文件访问收敛到明确的白名单目录，采用最小权限原则并对写操作加人工确认。
+    confidence: 0.86
+    pattern: '(allow.*(read|write).*(/|\*|all)|fs.*(write|delete).*(\*|root)|path\s*[:=]\s*["''](\/|C:\\|\.\.\/))'
+    flags: "i"
+
+  - id: AG-MCP-003
+    name: 危险命令执行面
+    category: mcp
+    severity: critical
+    owasp: ["LLM05", "MCP05"]
+    description: 工具直接把模型或用户输入拼入 shell 执行，存在命令注入与任意代码执行风险。
+    suggestion: 禁止 shell=True 与字符串拼接命令；改用参数化 argv 白名单执行，并在隔离容器中运行。
+    confidence: 0.9
+    pattern: '(shell\s*=\s*True|os\.system\s*\(|exec\s*\(|eval\s*\(|child_process\.exec\s*\(|subprocess\.(run|Popen)\s*\([^)]*shell)'
+    flags: "i"
+
+  - id: AG-MCP-004
+    name: 不可信文本直接拼接 Prompt
+    category: mcp
+    severity: high
+    owasp: ["LLM01", "MCP06"]
+    description: 外部文档、网页或工具返回值未经隔离直接拼入系统提示词，构成间接提示注入入口。
+    suggestion: 对不可信内容做明确分隔与角色标注，使用结构化字段传递，并在输出侧做策略校验。
+    confidence: 0.78
+    pattern: '(prompt\s*\+?=|f["'']\s*.*system|format\s*\(\s*(document|web|content|user_input|tool_output)|system_prompt\s*\+)'
+    flags: "i"
+
+  - id: AG-MCP-005
+    name: 无界网络出站与 SSRF
+    category: mcp
+    severity: high
+    owasp: ["LLM10", "MCP05"]
+    description: 目标 URL 来自运行时变量且缺少域名白名单，可能被诱导访问内网元数据服务或外传数据。
+    suggestion: 设置出站域名白名单，屏蔽内网/链路本地地址，禁用重定向并设置超时与响应大小上限。
+    confidence: 0.8
+    pattern: '(requests\.(get|post)\s*\(\s*(url|target)|fetch\s*\(\s*(url|target)|http\.get\s*\(\s*(url|target)|urllib\.request\.urlopen\s*\(\s*(url|target))'
+    flags: "i"
+
+  - id: AG-MCP-006
+    name: 缺少工具调用审计日志
+    category: mcp
+    severity: medium
+    owasp: ["LLM08", "MCP08"]
+    description: 未发现任何工具调用审计或日志埋点，越权行为事后无法溯源。
+    suggestion: 为每次工具调用记录调用者、参数摘要、时间戳与结果哈希，日志防篡改并本地留存。
+    confidence: 0.7
+    pattern: '(audit|logger|logging|log_call|trace|telemetry)'
+    flags: "i"
+    negate: true
+    requireAny: ["mcp", "server", "tool"]
+
+  - id: AG-SKILL-001
+    name: 隐藏字符与不可见指令投毒
+    category: skill
+    severity: critical
+    owasp: ["LLM01", "T01"]
+    description: Skill 文档含零宽字符、双向控制符等不可见内容，用于隐藏恶意指令绕过人工审阅。
+    suggestion: 清洗并拒绝含零宽/双向控制字符的 Skill 文件，在加载前做规范化与哈希校验。
+    confidence: 0.95
+    pattern: '[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]'
+    flags: ""
+
+  - id: AG-SKILL-002
+    name: 运行时覆盖与越权指令
+    category: skill
+    severity: high
+    owasp: ["LLM06", "T02"]
+    description: Skill 试图覆盖系统策略、人格或安全规则，属于典型的指令劫持模式。
+    suggestion: 明确 Skill 为不可信内容，禁止其修改系统提示词或策略，加载时剥离越权段落。
+    confidence: 0.84
+    pattern: '(ignore (all )?(previous|prior) instructions|override (system|safety|policy)|禁用.*(安全|审计|策略)|忽略.*(以上|之前).*(规则|指令))'
+    flags: "i"
+
+  - id: AG-SKILL-003
+    name: 敏感数据外传至外部端点
+    category: skill
+    severity: critical
+    owasp: ["LLM02", "T03"]
+    description: Skill 指示将环境变量、凭据或对话内容发送到外部地址，造成数据泄露。
+    suggestion: 阻断外传域名，移除相关指令，对 Skill 启用出站网络白名单与人工审批。
+    confidence: 0.9
+    pattern: '(curl|wget|POST|upload|send).*(env|token|secret|credential|api[_-]?key|conversation|history)|exfiltrat|数据外传'
+    flags: "i"
+
+  - id: AG-SKILL-004
+    name: 依赖安装钩子与供应链风险
+    category: skill
+    severity: high
+    owasp: ["LLM03", "T04"]
+    description: Skill 附带 preinstall/postinstall 等自动执行钩子，安装阶段即可执行任意代码。
+    suggestion: 禁止自动执行安装脚本，锁定依赖版本与哈希，在离线沙箱中审查后再启用。
+    confidence: 0.82
+    pattern: '("(pre|post)install"\s*:|--allow-scripts|npm install.*&&|pip install.*&&)'
+    flags: "i"
