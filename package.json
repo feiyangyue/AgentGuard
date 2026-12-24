@@ -1,28 +1,36 @@
 {
   "name": "agentguard-studio",
-  "version": "0.9.0-p0",
-  "description": "AgentGuard Studio - Local-first Agent security workbench (P0 skeleton)",
+  "version": "0.10.0",
+  "description": "AgentGuard Studio - Local-first Agent security workbench (React/TS renderer)",
   "main": "dist/electron/main.js",
   "private": true,
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "npm run build:main && npm run build:renderer",
+    "build:main": "tsc -p tsconfig.json",
+    "build:renderer": "vite build",
     "start": "npm run build && node electron/launch.js",
     "dev": "npm run build && node electron/launch.js --dev",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.renderer.json --noEmit"
   },
   "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "yaml": "^2.6.1",
     "zod": "^3.24.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
     "electron": "^33.2.0",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
   },
   "build": {
     "appId": "com.agentguard.studio",
     "productName": "AgentGuard Studio",
-    "files": ["dist/electron/**/*", "renderer/**/*", "rules/**/*", "package.json"],
+    "files": ["dist/electron/**/*", "dist/renderer/**/*", "rules/**/*", "package.json"],
     "directories": { "output": "release" }
   }
 }

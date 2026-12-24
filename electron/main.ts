@@ -9,7 +9,7 @@ import { registerIpc } from './ipc';
 
 const APP_ROOT = path.join(__dirname, '..', '..');
 const RULES_DIR = path.join(APP_ROOT, 'rules');
-const RENDERER_FILE = path.join(APP_ROOT, 'renderer', 'agentguard.html');
+const RENDERER_FILE = path.join(APP_ROOT, 'dist', 'renderer', 'index.html');
 
 let mainWindow: BrowserWindow | null = null;
 let machine: TaskMachine | null = null;
@@ -21,7 +21,7 @@ function applyCsp(): void {
       responseHeaders: {
         ...details.responseHeaders,
         'Content-Security-Policy': [
-          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
         ],
       },
     });
